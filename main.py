@@ -2,7 +2,7 @@ from fastapi import FastAPI ,Path,HTTPException,Query
 from fastapi.responses import JSONResponse
 import json
 from pydantic import BaseModel,computed_field,Field
-from typing import Annotated,Literal
+from typing import Annotated,Literal,Optional
 
 
 class Patient(BaseModel):
@@ -28,10 +28,24 @@ class Patient(BaseModel):
         else:
             return "Obese "
 
-
-    
-
-
+class PateintUpdate(BaseModel):
+    name: Optional[str] = None
+    city: Optional[str] = None
+    age: Optional[int] = Field(
+        default=None,
+        gt=0,
+        lt=120
+    )
+    weight: Optional[float] = None
+    height: Optional[float] = Field(
+        default=None,
+        gt=0
+    )
+    weight: Optional[float] = Field(
+        default=None,
+        gt=0
+    )
+    gender: Optional[Literal["male", "female", "others"]] = None
 app = FastAPI()
 @app.get("/")
 def hello():
@@ -41,15 +55,22 @@ def hello():
 
 
 
+
+
 @app.get("/about")
 def about():
     return {"m":"A fully functional api to manage your patient records"}
+
+
+
 
 
 def load_data():
     with open("patients.json","r") as f:
         data=json.load(f)
     return data
+
+
 
 
 def save_data(data):
@@ -63,16 +84,18 @@ def save_data(data):
 def view():
     data=load_data()
     return data
+  
 
 
-@app.get("/patient/{patient_id}")
-def view_patient(patient_id: str=Path(...,description="Id of the patient in the database",examples="P001")):
+
+
+
+@app.get("/patients/{patient_id}")
+def get_patient(patient_id:str):
     data = load_data()
-    if patient_id in data:
-        return data[patient_id]
-    raise HTTPException(status_code=404,detail="Pateint is not in database.!")
-
-
+    if patient_id not in data:
+        raise HTTPException(status_code=400,description="Patient not exist....")
+    return  data[patient_id]
 @app.get("/sort")
 def sort_patients(sort_by:str =Query(...,description="Sort on the basis of height,weight,or bmi"),order:str=Query("asc",description="sort in asc and descending order.")):
     valid_fields=["height","weight","bmi"]
@@ -85,28 +108,70 @@ def sort_patients(sort_by:str =Query(...,description="Sort on the basis of heigh
     sorted_data=sorted(data.values(),key= lambda x:x.get(sort_by,0),reverse=sort_order)
     return sorted_data
 
+@app.patch("/patients/update/{patient_id}")
+def update_patient(patient_id,patient:PateintUpdate):
+    data=load_data()
+
+    if patient_id not in data:
+        raise HTTPException(status_code=404,detail="Pateint not found error")
+    patient_data=patient.model_dump(exclude_unset=True) 
+    data[patient_id].update(patient_data)
+    updated_patient=Patient(
+        id=patient_id,
+        **data[patient_id]
+    )
+    data[patient_id] = updated_patient.model_dump(
+        exclude={
+            "id"
+        }
+    )  
+    save_data(data)
+    return {
+        "message": "Patient updated successfully",
+        "patient": updated_patient
+    }
+
+
+        
+
 @app.post("/create")
 def create_patient(patient:Patient):
     #load existiing data
     data=load_data() #in dictionary form
-
+    id =patient.id
     #check if the patient already exists 
-    if patient.id in data:
-        raise HTTPException(status_code=400,description="Patient Already Exist")
-
-    #new patient add but first convert the pydantic obejct to post it in the dictionary
-
-    data[patient.id] =patient.model_dump(exclude=['id'])
-
-    #now save it iin the json file
-    save_data(data)
-
-    #showing the resonse
-    return JSONResponse(status_code=201,content={
-        "message":"Patient created"
+    if id in data:
+        raise HTTPException(status_code=400,detail="Patient Already present")
+    data[id]=patient.model_dump(exclude={
+        "id"
     })
 
+    save_data(data)
+    return {
+        "message": "Patient created successfully",
+        "patient": patient
+    }
+  
+    #new patient add but first convert the pydantic obejct to post it in the dictionary
+    # data[patient.id] =patient.model_dump(exclude=['id'])
+    #now save it iin the json file
+    
 
+    # ======================================
+@app.delete("/patients/{patient_id}")
+def delete_patient(patient_id:str):
+    data = load_data()
+    if  patient_id not in data:
+        raise HTTPException(status_code=404,detail="Patient not found Error")
+    
+    deleted_patient=data.pop(patient_id)
+    
+    save_data(data)
+
+    return {
+        "message": "Patient deleted successfully",
+        "patient": deleted_patient
+    }
 
 
 
